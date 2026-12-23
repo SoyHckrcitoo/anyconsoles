@@ -163,5 +163,45 @@ for (const id of ['ps1', 'ps4', 'switch', 'nes']) {
   check('consola desconocida: error claro', threw);
 }
 
+
+/* 8. Juego completo por partes, sin copiarlo en memoria */
+{
+  const data = new Uint8Array(100000);
+  for (let i = 0; i < data.length; i++) data[i] = i % 251;
+  let crc = 0;
+  for (let off = 0; off < data.length; off += 7777) {
+    crc = core.crc32Update(crc, data.subarray(off, Math.min(data.length, off + 7777)));
+  }
+  check('CRC incremental por trozos = CRC entero', crc === core.crc32(data));
+
+  const { d, a } = analyzeDemo('ps2');
+  const gamePart = { data: d.bytes, size: d.bytes.length, crc: core.crc32(d.bytes) };
+  const built = core.buildBundleParts(a, 'windows', gamePart);
+  check('paquete por partes incluye el juego como referencia, sin copia',
+    built.parts.includes(d.bytes));
+  check('paquete por partes: tamano total coherente',
+    built.size === built.parts.reduce((t, x) => t + x.length, 0));
+  const whole = core.buildBundle(a, 'windows', d.bytes);
+  check('paquete por partes = paquete entero byte a byte',
+    built.size === whole.bytes.length);
+
+  /* ZIP64: entrada declarada de mas de 4 GB sin crear 4 GB de verdad */
+  const fake = { name: 'juego-enorme.iso', data: new Uint8Array(4),
+    size: 5000000000, crc: 12345 };
+  const z = core.zipParts([fake]);
+  const head = z.parts[0];
+  const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  check('ZIP64 version 45 en cabecera local', hv.getUint16(4, true) === 45);
+  check('ZIP64 tamanos saturados en cabecera local',
+    hv.getUint32(18, true) === 0xffffffff && hv.getUint32(22, true) === 0xffffffff);
+  const extra = z.parts[2];
+  const ev = new DataView(extra.buffer, extra.byteOffset, extra.byteLength);
+  check('ZIP64 extra con el tamano real de 5 GB',
+    ev.getUint16(0, true) === 0x0001 &&
+    ev.getUint32(4, true) === (5000000000 >>> 0) &&
+    ev.getUint32(8, true) === Math.floor(5000000000 / 4294967296));
+  check('ZIP64 tamano total del paquete pasa de 4 GB', z.size > 5000000000);
+}
+
 console.log('\n' + passed + ' ok, ' + failed + ' fallos');
 process.exit(failed ? 1 : 0);

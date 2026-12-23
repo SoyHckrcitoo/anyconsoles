@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnyConsolas — AnyPS1 a AnyPS4 y todos los Any de Nintendo</title>
+<meta name="description" content="AnyPS1, AnyPS2, AnyPS3, AnyPS4 y los Any de todas las consolas de Nintendo: analiza tu copia en el navegador y conviertela en paquete para Windows y Linux. Como AnyPS5 y AnyDroid, para cada consola.">
+<meta name="theme-color" content="#0a0d14">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230a0d14'/%3E%3Crect x='14' y='34' width='72' height='34' rx='17' fill='none' stroke='%234db2ff' stroke-width='8'/%3E%3Cpath d='M32 44v14M25 51h14' stroke='%234db2ff' stroke-width='7' stroke-linecap='round'/%3E%3Ccircle cx='66' cy='46' r='5' fill='%23ff5a5a'/%3E%3Ccircle cx='76' cy='56' r='5' fill='%233ddc84'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#101623"/><rect x="14" y="34" width="72" height="34" rx="17" fill="none" stroke="#4db2ff" stroke-width="8"/><path d="M32 44v14M25 51h14" stroke="#4db2ff" stroke-width="7" stroke-linecap="round"/><circle cx="66" cy="46" r="5" fill="#ff5a5a"/><circle cx="76" cy="56" r="5" fill="#3ddc84"/></svg>
+    <span>Any<strong>Consolas</strong></span>
+  </a>
+  <nav>
+    <a href="#playstation">PlayStation</a>
+    <a href="#nintendo">Nintendo</a>
+    <a href="#como-funciona">Cómo funciona</a>
+    <a href="https://soyhckrcitoo.github.io/anydroid/">AnyDroid</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero" id="hero">
+    <p class="kicker" id="heroKicker">Como AnyPS5, para cada consola</p>
+    <h1 id="heroTitle">Todas las PlayStation.<br>Todas las Nintendo.</h1>
+    <p class="sub" id="heroSub">Elige tu consola, suelta tu copia del juego y el conversor la analiza <strong>en tu navegador</strong> — el archivo nunca sale de tu dispositivo —, te dice qué es exactamente y te lo deja listo para jugar en <strong>Windows y Linux</strong>. Con conversiones reales donde existen y sin humo donde no.</p>
+    <ul class="chips">
+      <li>100% local y privado</li>
+      <li>Gratis y de código abierto</li>
+      <li>16 consolas</li>
+      <li>Windows · Linux</li>
+    </ul>
+  </section>
+
+  <section id="conversor" class="converter" hidden aria-label="Conversor">
+    <div class="conv-head">
+      <button id="backBtn" type="button" class="btn ghost small">← Todas las consolas</button>
+      <div class="conv-nav" id="convNav"></div>
+    </div>
+    <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Soltar o elegir el archivo del juego">
+      <svg class="dz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10m0 0 4-4m-4 4-4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <p class="dz-title" id="dzTitle">Suelta tu juego aquí</p>
+      <p class="dz-sub" id="dzSub"></p>
+      <input id="fileInput" type="file" hidden>
+    </div>
+    <div class="demo-row">
+      <span>¿Sin el archivo a mano?</span>
+      <button id="demoBtn" type="button" class="btn ghost">Probar con un archivo de ejemplo</button>
+    </div>
+
+    <div id="work" class="work" hidden>
+      <div class="log-head">
+        <span id="workTitle">Analizando…</span>
+        <button id="resetBtn" type="button" class="btn ghost small">Otro archivo</button>
+      </div>
+      <ol id="log" class="log" aria-live="polite"></ol>
+      <div id="errorBox" class="error" hidden></div>
+    </div>
+
+    <article id="result" class="result" hidden>
+      <div class="result-head">
+        <div class="app-icon" id="appIcon" aria-hidden="true">A</div>
+        <div>
+          <h2 id="appName">Juego</h2>
+          <p id="appMeta" class="muted"></p>
+        </div>
+        <div class="score" title="Compatibilidad estimada con PC">
+          <span id="scoreNum">–</span><small>/100</small>
+        </div>
+      </div>
+      <div id="verdict" class="verdict">
+        <h3 id="verdictTitle"></h3>
+        <p id="verdictDetail"></p>
+      </div>
+      <dl id="facts" class="facts"></dl>
+      <div id="blockersWrap" hidden>
+        <h4>Bloqueos detectados</h4>
+        <ul id="blockers" class="warn-list"></ul>
+      </div>
+      <div id="notesWrap" hidden>
+        <h4>Notas</h4>
+        <ul id="notes" class="note-list"></ul>
+      </div>
+      <h4 class="dl-title">Descargar</h4>
+      <div id="downloads" class="downloads"></div>
+      <p class="muted small">Todo se genera en tu navegador. Nada se sube a ningún servidor. Sin juegos, BIOS, firmware ni claves incluidos: usa solo tus copias.</p>
+    </article>
+  </section>
+
+  <section id="playstation" class="section">
+    <h2>PlayStation</h2>
+    <div class="cards" id="cardsPlay"></div>
+    <p class="muted">¿Buscas PS5? Ese ya existe y es de otro equipo: <a href="https://github.com/boykopovar/AnyPS5" rel="noopener">AnyPS5 oficial</a>. ¿Y Android? <a href="https://soyhckrcitoo.github.io/anydroid/">AnyDroid</a>, de esta casa.</p>
+  </section>
+
+  <section id="nintendo" class="section">
+    <h2>Nintendo</h2>
+    <div class="cards" id="cardsNintendo"></div>
+  </section>
+
+  <section id="como-funciona" class="section">
+    <h2>Cómo funciona</h2>
+    <div class="grid3">
+      <div class="card"><span class="step">1</span><h3>Analiza tu copia</h3>
+        <p>Lee la cabecera real del formato: código de disco de PS1/PS2, Title ID de PS3/PS4, mapper de NES, MBC de Game Boy, contenido de un NSP… y detecta si el archivo es de otra consola.</p></div>
+      <div class="card"><span class="step">2</span><h3>Convierte lo convertible</h3>
+        <p>ROM de N64 a .z64 byte a byte, cabecera SMC fuera, checksums de Game Boy, GBA, SNES y DS reparados. Conversiones reales, descargables al momento.</p></div>
+      <div class="card"><span class="step">3</span><h3>Paquete listo para PC</h3>
+        <p>Para el resto, paquete Windows y Linux con lanzador para el mejor emulador abierto de cada consola e informe de compatibilidad honesto. Sin disfrazarlo de conversión nativa.</p></div>
+    </div>
+    <div class="honest">
+      <h3>La verdad técnica, sin humo</h3>
+      <p>AnyPS5 puede reenlazar juegos de PS5 porque la consola es x86-64 como un PC. La PS4 también, y por eso AnyPS4 es la candidata a ese camino. Pero una PS2 es un Emotion Engine MIPS, una GameCube es PowerPC y una NES lleva hardware en cada cartucho: ningún botón web convierte eso en un .exe nativo de forma general. Quien te lo prometa, te está vendiendo un emulador con otro nombre o directamente humo.</p>
+      <p>Aquí cada Any hace lo máximo real hoy: análisis profundo en local, las conversiones de formato que sí existen y el paquete de escritorio listo para jugar. Y te dice el bloqueo exacto de cada juego.</p>
+    </div>
+  </section>
+
+  <section id="faq" class="section">
+    <h2>Preguntas frecuentes</h2>
+    <details><summary>¿Incluye juegos, BIOS o claves?</summary><p>No. Ni un solo juego, ni BIOS, ni firmware, ni claves. Como AnyPS5: tú aportas tu copia, que debes tener derecho a usar.</p></details>
+    <details><summary>¿Mis archivos se suben a algún servidor?</summary><p>No. Todo ocurre en tu navegador. Con juegos enormes solo se lee el principio del archivo para analizarlo, así que ni siquiera hace falta cargarlo entero.</p></details>
+    <details><summary>¿Por qué el paquete de un juego enorme no lleva el juego dentro?</summary><p>Para que la descarga sea ligera y el navegador no se ahogue: el lanzador espera tu archivo en la misma carpeta y te lo dice. Con archivos de menos de 600 MB, el juego sí va dentro del paquete.</p></details>
+    <details><summary>¿Y PSP, PS Vita, Game Boy Micro…?</summary><p>La lista cubre las consolas principales de PlayStation (1 a 4, la 5 ya tiene su AnyPS5) y de Nintendo, incluida la Virtual Boy. Si quieres PSP o Vita, pídelo en el Discord.</p></details>
+    <details><summary>¿Está afiliado a Sony o Nintendo?</summary><p>No. Proyecto independiente. PlayStation es marca de Sony Interactive Entertainment y Nintendo de Nintendo Co., Ltd.</p></details>
+  </section>
+</main>
+
+<footer>
+  <p><strong>AnyConsolas</strong> · Hecho por SoyHckrcitoo · Únete a su <a href="https://discord.gg/N5BPNCdPkS" rel="noopener">Discord</a> y a MoontopiaSMP (<code>MoontopiaSMP.aternos.me:43691</code>)</p>
+  <p class="muted small">Proyecto independiente, sin afiliación con Sony, Nintendo ni AnyPS5. Usa solo tus copias.</p>
+</footer>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

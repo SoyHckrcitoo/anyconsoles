@@ -32,6 +32,7 @@
       <li>100% local y privado</li>
       <li>Gratis y de código abierto</li>
       <li>16 consolas</li>
+      <li>Juego completo siempre, aunque pese GB</li>
       <li>Windows · Linux</li>
     </ul>
   </section>
@@ -56,6 +57,10 @@
       <div class="log-head">
         <span id="workTitle">Analizando…</span>
         <button id="resetBtn" type="button" class="btn ghost small">Otro archivo</button>
+      </div>
+      <div id="progressWrap" class="progress-wrap" hidden>
+        <div class="progress"><div id="progressBar" class="progress-bar"></div></div>
+        <p id="progressText" class="muted small"></p>
       </div>
       <ol id="log" class="log" aria-live="polite"></ol>
       <div id="errorBox" class="error" hidden></div>
@@ -122,8 +127,8 @@
   <section id="faq" class="section">
     <h2>Preguntas frecuentes</h2>
     <details><summary>¿Incluye juegos, BIOS o claves?</summary><p>No. Ni un solo juego, ni BIOS, ni firmware, ni claves. Como AnyPS5: tú aportas tu copia, que debes tener derecho a usar.</p></details>
-    <details><summary>¿Mis archivos se suben a algún servidor?</summary><p>No. Todo ocurre en tu navegador. Con juegos enormes solo se lee el principio del archivo para analizarlo, así que ni siquiera hace falta cargarlo entero.</p></details>
-    <details><summary>¿Por qué el paquete de un juego enorme no lleva el juego dentro?</summary><p>Para que la descarga sea ligera y el navegador no se ahogue: el lanzador espera tu archivo en la misma carpeta y te lo dice. Con archivos de menos de 600 MB, el juego sí va dentro del paquete.</p></details>
+    <details><summary>¿Mis archivos se suben a algún servidor?</summary><p>No. Todo ocurre en tu navegador. Con juegos enormes solo se lee el principio para analizarlo y el resto se procesa por trozos, sin cargarlo entero en memoria.</p></details>
+    <details><summary>¿Y si el juego es enorme, de varios GB?</summary><p>El paquete lo lleva <strong>completo siempre</strong>. Si pasa de 128 MB, antes te avisa de que puede crashear el navegador y, si aceptas, lo procesa por partes: se lee trozo a trozo con barra de progreso y el ZIP (ZIP64 si pasa de 4 GB) se monta sin copiar el juego entero en memoria, que es lo que suele tumbar la pestaña. Si cancelas el aviso, te da el paquete ligero sin el juego dentro.</p></details>
     <details><summary>¿Y PSP, PS Vita, Game Boy Micro…?</summary><p>La lista cubre las consolas principales de PlayStation (1 a 4, la 5 ya tiene su AnyPS5) y de Nintendo, incluida la Virtual Boy. Si quieres PSP o Vita, pídelo en el Discord.</p></details>
     <details><summary>¿Está afiliado a Sony o Nintendo?</summary><p>No. Proyecto independiente. PlayStation es marca de Sony Interactive Entertainment y Nintendo de Nintendo Co., Ltd.</p></details>
   </section>

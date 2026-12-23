@@ -5,9 +5,14 @@
   var $ = function (id) { return document.getElementById(id); };
   var currentProfile = null;
   var current = null;
-  var currentFile = null; /* {name,size,bytes|null} */
+  var currentFile = null; /* {name,size,bytes,blob,crc,includeGame} */
   var HEAD = 32 * 1024 * 1024;
-  var BUNDLE_MAX = 600 * 1024 * 1024;
+  /* Hasta 128 MB se lee entero (por trozos) para poder convertir el formato.
+     Por encima: aviso, analisis de cabecera y el juego COMPLETO en el paquete
+     sin copiarlo en memoria: se procesa por trozos y el ZIP se monta por partes. */
+  var FULL_READ_MAX = 128 * 1024 * 1024;
+  var CHUNK = 8 * 1024 * 1024;
+  var BIG_CHUNK = 16 * 1024 * 1024;
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -78,8 +83,40 @@
     $('errorBox').textContent = msg;
     $('workTitle').textContent = 'Algo ha fallado';
   }
+  function setProgress(done, total, label) {
+    var wrap = $('progressWrap');
+    if (!wrap) return;
+    wrap.hidden = false;
+    var pct = total ? Math.min(100, Math.round(done / total * 100)) : 100;
+    $('progressBar').style.width = pct + '%';
+    $('progressText').textContent = label + ' ' + pct + '% (' +
+      core.humanBytes(done) + ' de ' + core.humanBytes(total) + ')';
+  }
+  function hideProgress() { if ($('progressWrap')) $('progressWrap').hidden = true; }
+  function yieldToUi() {
+    return new Promise(function (resolve) { setTimeout(resolve, 0); });
+  }
+  /* Lee el archivo por trozos, cediendo el turno al navegador entre trozo y
+     trozo para que la pagina no se congele. onChunk(bytes, offset) por trozo. */
+  function readInChunks(file, chunkSize, label, onChunk) {
+    var offset = 0;
+    function next() {
+      if (offset >= file.size) return Promise.resolve();
+      var end = Math.min(file.size, offset + chunkSize);
+      return file.slice(offset, end).arrayBuffer().then(function (buf) {
+        var bytes = new Uint8Array(buf);
+        onChunk(bytes, offset);
+        offset = end;
+        setProgress(offset, file.size, label);
+        return yieldToUi().then(next);
+      });
+    }
+    setProgress(0, file.size, label);
+    return next();
+  }
   function reset() {
     current = null; currentFile = null;
+    hideProgress();
     $('work').hidden = true;
     $('result').hidden = true;
     $('log').innerHTML = '';
@@ -108,31 +145,69 @@
   $('demoBtn').addEventListener('click', function () {
     if (!currentProfile) return;
     var demo = core.demoBytes(currentProfile.id);
-    handleBytes(demo.bytes, demo.name, demo.bytes.length, demo.bytes);
+    handleBytes(demo.bytes, demo.name, demo.bytes.length);
   });
 
   function handleFile(file) {
     if (!currentProfile) return;
-    var headSize = Math.min(file.size, HEAD);
-    var readFull = file.size <= BUNDLE_MAX;
-    var toRead = readFull ? file : file.slice(0, headSize);
-    toRead.arrayBuffer().then(function (buf) {
-      var bytes = new Uint8Array(buf);
-      handleBytes(bytes, file.name, file.size, readFull ? bytes : null);
-    }).catch(function (err) {
-      reset();
-      $('work').hidden = false;
-      showError('No se pudo leer el archivo: ' + err.message);
-    });
+    reset();
+    $('work').hidden = false;
+    $('workTitle').textContent = 'Analizando ' + file.name + '…';
+    var big = file.size > FULL_READ_MAX;
+    var includeGame = true;
+    if (big) {
+      includeGame = window.confirm(
+        '⚠️ Juego grande: ' + file.name + ' pesa ' + core.humanBytes(file.size) + '.\n\n' +
+        'El paquete llevara el juego COMPLETO, pero procesar y descargar un archivo asi ' +
+        'puede crashear el navegador, sobre todo en moviles o con poca RAM.\n\n' +
+        'Para evitarlo se hara por partes: se lee trozo a trozo y el ZIP se monta sin ' +
+        'copiar el juego entero en memoria. Aun asi, el riesgo no desaparece del todo.\n\n' +
+        'Aceptar: seguir con el juego completo.\n' +
+        'Cancelar: solo analizar y paquete ligero sin el juego dentro.');
+      if (!includeGame) log('Aviso cancelado: paquete ligero, sin el juego dentro.');
+    }
+    currentFile = { name: file.name, size: file.size, bytes: null, blob: file,
+      crc: null, includeGame: includeGame };
+    var headPromise = file.slice(0, Math.min(file.size, HEAD)).arrayBuffer();
+    if (!big) {
+      /* Lectura completa por trozos + CRC al vuelo, sin pasadas extra. */
+      var bytes = new Uint8Array(file.size);
+      var crc = 0;
+      readInChunks(file, CHUNK, 'Leyendo el juego por partes…', function (chunk, offset) {
+        bytes.set(chunk, offset);
+        crc = core.crc32Update(crc, chunk);
+      }).then(function () {
+        hideProgress();
+        currentFile.bytes = bytes;
+        currentFile.crc = crc;
+        analyze(bytes, file.name, file.size);
+      }).catch(readError);
+      return;
+    }
+    headPromise.then(function (buf) {
+      analyze(new Uint8Array(buf), file.name, file.size);
+      if (!includeGame) return;
+      /* CRC del juego entero por trozos: es lo unico que el ZIP necesita
+         antes de montar el paquete con el archivo original por partes. */
+      var crc = 0;
+      log('Juego grande: lo proceso por partes para que el paquete lo lleve completo sin crashear.');
+      return readInChunks(file, BIG_CHUNK, 'Procesando el juego completo por partes…', function (chunk) {
+        crc = core.crc32Update(crc, chunk);
+      }).then(function () {
+        hideProgress();
+        currentFile.crc = crc;
+        log('Juego completo listo: el paquete lo llevara entero (' + core.humanBytes(file.size) + ').');
+      });
+    }).catch(readError);
+  }
+  function readError(err) {
+    hideProgress();
+    showError('No se pudo leer el archivo: ' + err.message);
   }
 
-  function handleBytes(bytes, name, size, fullBytes) {
-    reset();
-    currentFile = { name: name, size: size, bytes: fullBytes };
-    $('work').hidden = false;
-    $('workTitle').textContent = 'Analizando ' + name + '…';
+  function analyze(bytes, name, size) {
     if (bytes.length < size) {
-      log('Juego enorme (' + core.humanBytes(size) + '): analizo la cabecera sin cargar el archivo entero.');
+      log('Analizo la cabecera sin cargar el archivo entero en memoria.');
     }
     try {
       current = core.analyze(bytes, name, size, currentProfile.id, log);
@@ -143,6 +218,15 @@
     $('workTitle').textContent = 'Analisis completo';
     render(current);
     $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function handleBytes(bytes, name, size) {
+    reset();
+    currentFile = { name: name, size: size, bytes: bytes, blob: null,
+      crc: core.crc32(bytes), includeGame: true };
+    $('work').hidden = false;
+    $('workTitle').textContent = 'Analizando ' + name + '…';
+    analyze(bytes, name, size);
   }
 
   function fact(label, value) {
@@ -180,8 +264,10 @@
     buildDownloads(a);
   }
 
-  function download(name, bytes) {
-    var url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  function download(name, blobOrBytes) {
+    var blob = (blobOrBytes instanceof Blob) ? blobOrBytes
+      : new Blob([blobOrBytes], { type: 'application/zip' });
+    var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
@@ -197,8 +283,8 @@
       var old = btn.textContent;
       btn.textContent = 'Generando…';
       Promise.resolve().then(make).then(function (out) {
-        download(out.name, out.bytes);
-        log('Descargado: ' + out.name + ' (' + core.humanBytes(out.bytes.length) + ').');
+        download(out.name, out.blob || out.bytes);
+        log('Descargado: ' + out.name + ' (' + core.humanBytes(out.size || out.bytes.length) + ').');
       }).catch(function (err) {
         showError('No se pudo generar la descarga: ' + err.message);
       }).then(function () {
@@ -215,12 +301,21 @@
         return { name: a.fix.name, bytes: a.fix.bytes };
       });
     }
-    addButton('Paquete Windows (' + a.profile.emulator.name + ')', !a.fix, function () {
-      return core.buildBundle(a, 'windows', currentFile ? currentFile.bytes : null);
-    });
-    addButton('Paquete Linux (' + a.profile.emulator.name + ')', false, function () {
-      return core.buildBundle(a, 'linux', currentFile ? currentFile.bytes : null);
-    });
+    function bundle(platform) {
+      return function () {
+        if (currentFile && currentFile.includeGame && currentFile.crc === null) {
+          throw new Error('Espera a que termine de procesarse el juego por partes (mira la barra de progreso) y vuelve a pulsar.');
+        }
+        var gamePart = (currentFile && currentFile.includeGame)
+          ? { data: currentFile.blob || currentFile.bytes, size: currentFile.size, crc: currentFile.crc }
+          : null;
+        var built = core.buildBundleParts(a, platform, gamePart);
+        return { name: built.name, size: built.size,
+          blob: new Blob(built.parts, { type: 'application/zip' }) };
+      };
+    }
+    addButton('Paquete Windows con el juego completo (' + a.profile.emulator.name + ')', !a.fix, bundle('windows'));
+    addButton('Paquete Linux con el juego completo (' + a.profile.emulator.name + ')', false, bundle('linux'));
     addButton('Informe de compatibilidad (JSON)', false, function () {
       return {
         name: a.slug + '-informe.json',

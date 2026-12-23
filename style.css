@@ -118,3 +118,8 @@ footer{border-top:1px solid var(--line);margin-top:50px;padding:26px 20px;text-a
 .conv-nav a{font-size:13px;color:var(--muted);text-decoration:none;border:1px solid var(--line);
   border-radius:999px;padding:4px 10px}
 .conv-nav a:hover,.conv-nav a.active{color:var(--text);border-color:var(--accent)}
+
+.progress-wrap{margin:12px 0}
+.progress{height:10px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.progress-bar{height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .2s}
+.progress-wrap p{margin:6px 0 0}

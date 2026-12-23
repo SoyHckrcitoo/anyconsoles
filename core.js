@@ -43,51 +43,125 @@
       .filter(function (p) { return p && p !== '.' && p !== '..'; }).join('/');
   }
 
-  /* CRC32 + ZIP escritura (sin compresion) */
+  /* CRC32 por partes + ZIP/ZIP64 por partes (sin compresion, sin copiar el juego) */
   var CRC_T = null;
-  function crc32(bytes) {
+  function crcTable() {
     if (!CRC_T) {
       CRC_T = new Int32Array(256);
       for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); CRC_T[n] = c; }
     }
-    var crc = -1;
-    for (var i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC_T[(crc ^ bytes[i]) & 255];
-    return (crc ^ -1) >>> 0;
+    return CRC_T;
+  }
+  /* CRC incremental: crc empieza en 0, se alimenta trozo a trozo y no guarda nada. */
+  function crc32Update(crc, bytes) {
+    var t = crcTable(), c = (crc ^ -1) | 0;
+    for (var i = 0; i < bytes.length; i++) c = (c >>> 8) ^ t[(c ^ bytes[i]) & 255];
+    return (c ^ -1) >>> 0;
+  }
+  function crc32(bytes) { return crc32Update(0, bytes); }
+
+  var ZIP64_LIMIT = 0xffffffff;
+  function u64(view, off, value) {
+    view.setUint32(off, value >>> 0, true);
+    view.setUint32(off + 4, Math.floor(value / 4294967296), true);
+  }
+  /* entries: {name, data(Uint8Array|Blob), size, crc}. Devuelve las partes del ZIP
+     SIN concatenar: el juego viaja como referencia (Blob del archivo original),
+     asi un juego de varios GB nunca se copia entero en memoria. ZIP64 cuando
+     un archivo o el paquete pasa de 4 GB. */
+  function zipParts(entries) {
+    var parts = [], central = [], offset = 0, total = 0;
+    var now = new Date();
+    var dt = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    var dd = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    entries.forEach(function (f) {
+      var nb = enc(f.name);
+      var size = f.size;
+      var big = size >= ZIP64_LIMIT;
+      var version = big ? 45 : 20;
+      var extra = null;
+      if (big) {
+        extra = new DataView(new ArrayBuffer(20));
+        extra.setUint16(0, 0x0001, true); extra.setUint16(2, 16, true);
+        u64(extra, 4, size); u64(extra, 12, size);
+      }
+      var l = new DataView(new ArrayBuffer(30));
+      l.setUint32(0, 0x04034b50, true); l.setUint16(4, version, true); l.setUint16(6, 0x800, true);
+      l.setUint16(10, dt, true); l.setUint16(12, dd, true); l.setUint32(14, f.crc, true);
+      l.setUint32(18, big ? ZIP64_LIMIT : size, true);
+      l.setUint32(22, big ? ZIP64_LIMIT : size, true);
+      l.setUint16(26, nb.length, true);
+      l.setUint16(28, extra ? 20 : 0, true);
+      parts.push(new Uint8Array(l.buffer), nb);
+      if (extra) parts.push(new Uint8Array(extra.buffer));
+      parts.push(f.data);
+      /* Central: el extra ZIP64 lleva solo los campos saturados, en orden:
+         tamano sin comprimir, comprimido y desplazamiento local. */
+      var bigOffset = offset >= ZIP64_LIMIT;
+      var cExtraFields = (big ? 2 : 0) + (bigOffset ? 1 : 0);
+      var cExtra = null;
+      if (cExtraFields) {
+        cExtra = new DataView(new ArrayBuffer(4 + cExtraFields * 8));
+        cExtra.setUint16(0, 0x0001, true); cExtra.setUint16(2, cExtraFields * 8, true);
+        var p = 4;
+        if (big) { u64(cExtra, p, size); u64(cExtra, p + 8, size); p += 16; }
+        if (bigOffset) u64(cExtra, p, offset);
+      }
+      var c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true);
+      c.setUint16(4, (big || bigOffset) ? 45 : 20, true);
+      c.setUint16(6, (big || bigOffset) ? 45 : 20, true);
+      c.setUint16(8, 0x800, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+      c.setUint32(16, f.crc, true);
+      c.setUint32(20, big ? ZIP64_LIMIT : size, true);
+      c.setUint32(24, big ? ZIP64_LIMIT : size, true);
+      c.setUint16(28, nb.length, true);
+      c.setUint16(30, cExtra ? cExtra.buffer.byteLength : 0, true);
+      c.setUint32(42, bigOffset ? ZIP64_LIMIT : offset, true);
+      central.push(new Uint8Array(c.buffer), nb);
+      if (cExtra) central.push(new Uint8Array(cExtra.buffer));
+      offset += 30 + nb.length + (extra ? 20 : 0) + size;
+    });
+    var cdSize = 0;
+    central.forEach(function (part) { cdSize += part.length; });
+    var need64 = entries.length >= 0xffff || cdSize >= ZIP64_LIMIT || offset >= ZIP64_LIMIT;
+    parts = parts.concat(central);
+    if (need64) {
+      var z = new DataView(new ArrayBuffer(56));
+      z.setUint32(0, 0x06064b50, true);
+      u64(z, 4, 44);
+      z.setUint16(12, 45, true); z.setUint16(14, 45, true);
+      u64(z, 24, entries.length); u64(z, 32, entries.length);
+      u64(z, 40, cdSize); u64(z, 48, offset);
+      var loc = new DataView(new ArrayBuffer(20));
+      loc.setUint32(0, 0x07064b50, true);
+      u64(loc, 8, offset + cdSize);
+      loc.setUint32(16, 1, true);
+      parts.push(new Uint8Array(z.buffer), new Uint8Array(loc.buffer));
+    }
+    var e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true);
+    e.setUint16(8, need64 ? 0xffff : entries.length, true);
+    e.setUint16(10, need64 ? 0xffff : entries.length, true);
+    e.setUint32(12, need64 ? ZIP64_LIMIT : cdSize, true);
+    e.setUint32(16, need64 ? ZIP64_LIMIT : offset, true);
+    parts.push(new Uint8Array(e.buffer));
+    total = offset + cdSize + (need64 ? 76 : 0) + 22;
+    return { parts: parts, size: total };
   }
   function ZipWriter() { this.files = []; }
   ZipWriter.prototype.add = function (name, data) {
     var clean = sanitizePath(name); if (!clean) return;
     if (typeof data === 'string') data = enc(data);
-    this.files.push({ name: clean, data: data });
+    this.files.push({ name: clean, data: data, size: data.length, crc: crc32(data) });
   };
-  ZipWriter.prototype.build = function () {
-    var parts = [], central = [], offset = 0;
-    var now = new Date();
-    var dt = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
-    var dd = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
-    this.files.forEach(function (f) {
-      var nb = enc(f.name), crc = crc32(f.data);
-      var l = new DataView(new ArrayBuffer(30));
-      l.setUint32(0, 0x04034b50, true); l.setUint16(4, 20, true); l.setUint16(6, 0x800, true);
-      l.setUint16(10, dt, true); l.setUint16(12, dd, true); l.setUint32(14, crc, true);
-      l.setUint32(18, f.data.length, true); l.setUint32(22, f.data.length, true);
-      l.setUint16(26, nb.length, true);
-      parts.push(new Uint8Array(l.buffer), nb, f.data);
-      var c = new DataView(new ArrayBuffer(46));
-      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true);
-      c.setUint16(8, 0x800, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
-      c.setUint32(16, crc, true); c.setUint32(20, f.data.length, true); c.setUint32(24, f.data.length, true);
-      c.setUint16(28, nb.length, true); c.setUint32(42, offset, true);
-      central.push(new Uint8Array(c.buffer), nb);
-      offset += 30 + nb.length + f.data.length;
-    });
-    var cb = concat(central);
-    var e = new DataView(new ArrayBuffer(22));
-    e.setUint32(0, 0x06054b50, true); e.setUint16(8, this.files.length, true);
-    e.setUint16(10, this.files.length, true); e.setUint32(12, cb.length, true); e.setUint32(16, offset, true);
-    parts.push(cb, new Uint8Array(e.buffer));
-    return concat(parts);
+  /* data puede ser el Blob del archivo original: no se lee ni se copia. */
+  ZipWriter.prototype.addPart = function (name, data, size, crc) {
+    var clean = sanitizePath(name); if (!clean) return;
+    this.files.push({ name: clean, data: data, size: size, crc: crc });
   };
+  ZipWriter.prototype.buildParts = function () { return zipParts(this.files); };
+  ZipWriter.prototype.build = function () { return concat(zipParts(this.files).parts); };
   function concat(parts) {
     var t = 0, i; for (i = 0; i < parts.length; i++) t += parts[i].length;
     var out = new Uint8Array(t), o = 0;
@@ -797,13 +871,17 @@
     };
   }
 
-  function buildBundle(a, platform, originalBytes) {
+  /* gamePart: {data, size, crc} con el juego COMPLETO, sea cual sea su tamano.
+     data puede ser el Blob del archivo original: el ZIP se monta por partes
+     y el juego nunca se copia entero en memoria. Solo va sin juego si el
+     usuario cancela el aviso de juego grande. */
+  function buildBundleParts(a, platform, gamePart) {
     var p = a.profile, emu = p.emulator;
     var w = new ZipWriter();
     var gameName = sanitizePath(a.fileName) || ('juego.' + p.exts[0]);
-    if (originalBytes) w.add(gameName, originalBytes);
+    if (gamePart) w.addPart(gameName, gamePart.data, gamePart.size, gamePart.crc);
     else w.add('PON-TU-JUEGO-AQUI.txt',
-      'Tu juego pesa ' + humanBytes(a.fileSize) + ' y no va dentro de este ZIP para que la descarga sea ligera.\n' +
+      'Has cancelado el aviso de juego grande, asi que tu juego (' + humanBytes(a.fileSize) + ') no va dentro de este ZIP.\n' +
       'Copia tu archivo "' + gameName + '" en esta misma carpeta y ejecuta el lanzador.\n');
     w.add(p.id + '-informe.json', JSON.stringify(reportObject(a), null, 2));
     if (a.fix) w.add(a.fix.name, a.fix.bytes);
@@ -864,7 +942,15 @@
         '  exit 1', 'fi', ''
       ].join('\n'));
     }
-    return { name: a.slug + '-' + platform + '-' + p.id + '.zip', bytes: w.build() };
+    var built = w.buildParts();
+    return { name: a.slug + '-' + platform + '-' + p.id + '.zip', parts: built.parts, size: built.size };
+  }
+  function buildBundle(a, platform, originalBytes) {
+    var gamePart = originalBytes
+      ? { data: originalBytes, size: originalBytes.length, crc: crc32(originalBytes) }
+      : null;
+    var built = buildBundleParts(a, platform, gamePart);
+    return { name: built.name, bytes: concat(built.parts) };
   }
 
   /* ---------- Archivos de ejemplo (cabeceras sinteticas, sin juego) ---------- */
@@ -1030,8 +1116,10 @@
 
   var api = {
     PROFILES: PROFILES, profileById: profileById, analyze: analyze,
-    buildBundle: buildBundle, reportObject: reportObject, demoBytes: demoBytes,
-    ZipWriter: ZipWriter, crc32: crc32, humanBytes: humanBytes, slugify: slugify,
+    buildBundle: buildBundle, buildBundleParts: buildBundleParts,
+    reportObject: reportObject, demoBytes: demoBytes,
+    ZipWriter: ZipWriter, zipParts: zipParts, crc32: crc32, crc32Update: crc32Update,
+    humanBytes: humanBytes, slugify: slugify,
     parseSfo: parseSfo, parseIso: parseIso, parseElf: parseElf,
     utf8Encode: enc, utf8Decode: dec
   };

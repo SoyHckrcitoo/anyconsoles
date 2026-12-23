@@ -34,8 +34,11 @@ Cada una con su enlace propio: `?c=ps1`, `?c=ps2`, …, `?c=switch`, etc.
   de cada consola (DuckStation, PCSX2, RPCS3, shadPS4, Mesen, Snes9x,
   simple64, Dolphin, Cemu, Eden, mGBA, melonDS, Azahar, Mednafen) e
   informe de compatibilidad honesto.
-- **Juegos enormes sin ahogar el navegador:** solo se lee la cabecera
-  para analizar; el paquete ligero espera tu archivo en la carpeta.
+- **Juego completo siempre, aunque pese GB:** si pasa de 128 MB avisa de
+  que puede crashear el navegador y, si aceptas, lo procesa por partes
+  (lectura trozo a trozo con progreso, CRC incremental y ZIP/ZIP64 montado
+  por partes sin copiar el juego entero en memoria). Solo si cancelas el
+  aviso va el paquete ligero sin el juego.
 
 ## La verdad técnica
 
